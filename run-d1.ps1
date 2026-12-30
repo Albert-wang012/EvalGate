@@ -52,7 +52,24 @@ if ($LASTEXITCODE -ne 0) {
 
 # 5) 调 evalgate 出报告
 #    首轮无基线会只画像并 exit 0；建立基线请加 -UpdateBaseline
-$py = "D:\Python311\python.exe"
+$pyExe = $null
+$pyPrefix = @()
+if (-not [string]::IsNullOrWhiteSpace($env:EVALGATE_PYTHON) -and (Test-Path $env:EVALGATE_PYTHON)) {
+    $pyExe = $env:EVALGATE_PYTHON
+} else {
+    foreach ($cand in @("python", "python3", "py")) {
+        $cmd = Get-Command $cand -ErrorAction SilentlyContinue
+        if ($cmd -and ($cmd.Source -notlike "*\WindowsApps\*")) {
+            $pyExe = $cmd.Source
+            if ($cand -eq "py") { $pyPrefix = @("-3") }
+            break
+        }
+    }
+}
+if (-not $pyExe) {
+    Write-Host "[run-d1] 未找到可用 Python 3.11+，请将其加入 PATH 或设置 `$env:EVALGATE_PYTHON" -ForegroundColor Red
+    exit 1
+}
 $reportName = if ($Regressed) { "evalgate-report-regressed.md" } else { "evalgate-report.md" }
 $report = Join-Path $root $reportName
 $gateArgs = @(
@@ -64,7 +81,7 @@ $gateArgs = @(
 if ($UpdateBaseline) {
     $gateArgs += "--update-baseline"
 }
-& $py @gateArgs
+& $pyExe @pyPrefix @gateArgs
 $gate = $LASTEXITCODE
 
 if ($UpdateBaseline) {
