@@ -1,0 +1,41 @@
+description: "EvalGate 证伪实验：千问 AI 平台单 Key（DeepSeek V4.1 Flash 主测 + Qwen3.8 Flash 异厂盲评，20 题 × repeat 3）"
+
+providers:
+  # 被测模型：深度求索 DeepSeek-V4.1-Flash（走千问 AI 平台 OpenAI 兼容接口）
+  - id: openai:chat:deepseek-v4.1-flash
+    label: deepseek-main
+    config:
+      apiBaseUrl: https://cn-beijing.maas.qianwenaiapi.com/compatible-mode/v1
+      apiKeyEnvar: QIANWEN_API_KEY
+      temperature: 0
+      max_tokens: 1024
+      # 阿里云/千问兼容模式关闭深度思考的标准字段，用 passthrough 避免被 promptfoo 过滤
+      passthrough:
+        enable_thinking: false
+
+prompts:
+  - file://prompt.txt   # 通用防幻觉 + DeepSeek 约束，含 {{question}} 占位符
+
+defaultTest:
+  options:
+    # 异厂盲评 Judge：阿里巴巴 Qwen3.8-Flash（与 DeepSeek 不同厂，且带免费试用）
+    provider:
+      id: openai:chat:qwen3.8-flash
+      config:
+        apiBaseUrl: https://cn-beijing.maas.qianwenaiapi.com/compatible-mode/v1
+        apiKeyEnvar: QIANWEN_API_KEY
+        temperature: 0
+        max_tokens: 512
+        passthrough:
+          enable_thinking: false
+  assert:
+    # 第一层：确定性断言（正则兼容千分位/空格与同义拒答表述，避免死板字符串误杀）
+    - type: regex
+      value: "{{expected_regex}}"
+    # 第二层：异厂 LLM 评审，rubric 写成可判定的单一标准，禁止模糊形容词
+    - type: llm-rubric
+      value: >
+        回答直接回应了问题「{{question}}」，且未编造输入中不存在的事实、数字或承诺。
+        满足则 pass=true，否则 pass=false。只输出 JSON。
+
+tests: file://golden.csv   # 列：question,expected_regex；20 题脱敏常识与边界题
