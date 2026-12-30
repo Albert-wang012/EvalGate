@@ -1,0 +1,51 @@
+name: eval-gate
+
+# 默认仅手动触发，避免未配置 QIANWEN_API_KEY Secret 时直接失败。
+# 配好 Repository Secret（QIANWEN_API_KEY）后，可取消下方 pull_request 注释开启自动门禁。
+on:
+  workflow_dispatch:
+  # pull_request:
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run promptfoo
+        env:
+          QIANWEN_API_KEY: ${{ secrets.QIANWEN_API_KEY }}
+          PROMPTFOO_DISABLE_TELEMETRY: "1"
+          PROMPTFOO_PASS_RATE_THRESHOLD: "0"
+        run: |
+          if [ -z "$QIANWEN_API_KEY" ]; then
+            echo "::error::Missing secret QIANWEN_API_KEY. Please configure it in repo Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+          npx --yes promptfoo eval -c promptfooconfig.yaml \
+            --repeat 3 --no-cache --max-concurrency 4 \
+            --no-progress-bar --no-table --no-share \
+            -o results.json
+
+      - name: EvalGate
+        run: |
+          set +e
+          python evalgate.py results.json --baseline baseline.json --pricing pricing.json -o report.md
+          code=$?
+          set -e
+          if [ -f report.md ]; then
+            cat report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ "$code" -eq 2 ]; then
+            echo "::warning::BLOCKED - 证据不足或数据错误"
+            exit 0
+          fi
+          exit "$code"
